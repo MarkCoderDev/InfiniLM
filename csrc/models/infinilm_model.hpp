@@ -67,6 +67,9 @@ public:
         /// Preserve logits for every packed position for speculative/MTP callers.
         bool sample_all_positions{false};
         size_t logical_kv_upper_bound{0};
+        /// Per-clip features and flattened [start, end) spans in the input sequence.
+        std::optional<std::vector<infinilm::runtime::Tensor>> audio_features;
+        std::optional<std::vector<size_t>> audio_token_ranges;
     };
 
     struct Output {

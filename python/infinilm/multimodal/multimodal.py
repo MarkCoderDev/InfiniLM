@@ -25,6 +25,41 @@ def _load_image(image_url):
     return Image.open(image_url).convert("RGB"), image_url
 
 
+def _load_audio(source):
+    """Decode a mono 16 kHz PCM16 WAV data URL or accept a predecoded waveform."""
+    import wave
+    import numpy as np
+
+    if isinstance(source, np.ndarray):
+        if source.dtype.kind != "f" or source.ndim != 1:
+            raise ValueError(
+                "Predecoded audio must be a one-dimensional float waveform"
+            )
+        samples = np.ascontiguousarray(source, dtype=np.float32)
+    else:
+        prefix = "data:audio/wav;base64,"
+        if not isinstance(source, str) or not source.startswith(prefix):
+            raise ValueError("Expected a WAV data URL or 16 kHz waveform")
+        try:
+            data = base64.b64decode(source[len(prefix) :], validate=True)
+            with wave.open(BytesIO(data), "rb") as wav:
+                if (wav.getnchannels(), wav.getframerate(), wav.getsampwidth()) != (
+                    1,
+                    16000,
+                    2,
+                ):
+                    raise ValueError("Expected mono 16 kHz PCM16 WAV audio")
+                frames = wav.readframes(wav.getnframes())
+                if len(frames) != 2 * wav.getnframes():
+                    raise ValueError("Truncated WAV audio")
+            samples = np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
+        except (binascii.Error, EOFError, wave.Error) as exc:
+            raise ValueError("Invalid WAV data URL") from exc
+    if not samples.size or not np.isfinite(samples).all():
+        raise ValueError("Expected nonempty, finite audio samples")
+    return samples, f"audio:16000:{hashlib.sha256(samples).hexdigest()}"
+
+
 def has_multimodal_inputs(messages: Union[List[dict], dict]) -> bool:
     """Check if the input messages contain any multimodal inputs."""
     if isinstance(messages, dict):
@@ -75,8 +110,12 @@ def resolve_multimodal_inputs(messages: Union[List[dict], dict]):
                     video_urls.append(
                         f"predecoded_video:{len(video_urls)}:{len(video)}"
                     )
-            else:  # TODO support audio
-                raise NotImplementedError("Only image/video input is supported for now")
+            elif item.get("type") == "audio_url":
+                audio, audio_id = _load_audio(item["audio_url"]["url"])
+                audios.append(audio)
+                audio_urls.append(audio_id)
+            else:
+                raise NotImplementedError("Unsupported multimodal content type")
 
     return {
         "images": images,

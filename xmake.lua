@@ -21,6 +21,7 @@ if not INFINI_ROOT or INFINI_ROOT == "" then
     raise("INFINI_ROOT is required. Build the pinned stack using third_party/InfiniCore/README.md, then set INFINI_ROOT to its installed prefix.")
 end
 local CUDA_ROOT = os.getenv("CUDA_HOME") or os.getenv("CUDA_PATH") or "/usr/local/cuda"
+local HPCC_ROOT = os.getenv("HPCC_PATH")
 local NEUWARE_ROOT = os.getenv("NEUWARE_HOME") or "/usr/local/neuware"
 local ASCEND_ROOT = os.getenv("ASCEND_HOME_PATH") or os.getenv("ASCEND_TOOLKIT_HOME") or os.getenv("ASCEND_HOME") or "/usr/local/Ascend/ascend-toolkit/latest"
 local MUSA_ROOT =
@@ -67,6 +68,10 @@ add_includedirs("third_party/spdlog/include")
 add_includedirs("third_party/json/single_include/")
 if os.isdir(CUDA_ROOT .. "/include") then
     add_includedirs(CUDA_ROOT .. "/include")
+end
+if HPCC_ROOT and os.isdir(HPCC_ROOT .. "/include") then
+    add_includedirs(HPCC_ROOT .. "/include", HPCC_ROOT .. "/tools/cu-bridge/include")
+    add_linkdirs(HPCC_ROOT .. "/lib", HPCC_ROOT .. "/htgpu_llvm/lib")
 end
 if os.isdir(NEUWARE_ROOT .. "/include") then
     add_includedirs(NEUWARE_ROOT .. "/include")
@@ -144,8 +149,24 @@ target("_infinilm")
     add_includedirs(INFINI_ROOT .. "/include")
     add_includedirs(INFINI_ROOT .. "/include/infiniccl")
 
-    add_files("csrc/**.cpp|runtime/**.cpp")
+    add_files("csrc/**.cpp|runtime/**.cpp|models/gemma4_unified/gemma4_unified_mars.cpp")
     add_files("csrc/**.cc|runtime/**.cc|execution/graph/graph.cc|execution/trace/op_trace.cc")
+
+    -- Only the Mars implementation consumes the HPCC image's ATen kernels.
+    local gemma_mars_torch = os.getenv("GEMMA_MARS_TORCH")
+    if gemma_mars_torch and gemma_mars_torch ~= "" then
+        if not HPCC_ROOT or not os.isfile(gemma_mars_torch .. "/include/ATen/ATen.h") then
+            raise("Gemma 4 Unified requires HPCC_PATH and GEMMA_MARS_TORCH pointing to the Mars torch package")
+        end
+        -- Match the release torch package's RecordFunction layout. Its debug
+        -- header has extra input-lifetime validation fields.
+        add_files("csrc/models/gemma4_unified/gemma4_unified_mars.cpp", {
+            includedirs = {gemma_mars_torch .. "/include", HPCC_ROOT .. "/include/hcr", HPCC_ROOT .. "/include/common"},
+            defines = {"INFINILM_GEMMA_MARS", "USE_HPCC", "NDEBUG"}
+        })
+        add_linkdirs(gemma_mars_torch .. "/lib")
+        add_links("torch_cpu", "torch_cuda", "c10", "c10_cuda")
+    end
 
     set_installdir("python")
     on_install(function (target)

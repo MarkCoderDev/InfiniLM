@@ -119,7 +119,8 @@ void RoPE::initialize_cache(Runtime &runtime) {
          || device_.type() == Device::Type::kMoore
          || device_.type() == Device::Type::kCambricon
          || device_.type() == Device::Type::kAscend
-         || device_.type() == Device::Type::kHygon)
+         || device_.type() == Device::Type::kHygon
+         || device_.type() == Device::Type::kMars)
         && !mrope_section_) {
         cos_sin_cache_next = Tensor::empty_parameter(runtime, {max_seq_len_, rotary_dim_}, dtype_);
     }

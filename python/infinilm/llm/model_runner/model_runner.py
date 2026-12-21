@@ -207,6 +207,7 @@ class ModelRunner:
             "mlu",
             "musa",
             "npu",
+            "mars",
         ]
         device_str = self.config.device
         if device_str not in supported_devices:

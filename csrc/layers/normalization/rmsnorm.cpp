@@ -59,6 +59,7 @@ void RMSNorm::forward_inplace(Runtime &runtime, Tensor &x, Tensor &residual) con
             || device_.type() == Device::Type::kMoore
             || device_.type() == Device::Type::kCambricon
             || device_.type() == Device::Type::kHygon
+            || device_.type() == Device::Type::kMars
             || device_.type() == Device::Type::kAscend) {
             const Tensor weight = weight_.tensor();
             const float epsilon = static_cast<float>(eps_);

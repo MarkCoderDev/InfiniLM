@@ -344,6 +344,8 @@ class InferEngine(_infinilm.InferEngine):
         random_values=None,
         sampling_rows=None,
         nsa_owner_snapshot=None,
+        audio_features=None,
+        audio_token_ranges=None,
     ):
         def unwrap_tensor(tensor):
             return (
@@ -375,6 +377,12 @@ class InferEngine(_infinilm.InferEngine):
         image_bound = convert_tensor_list(image_bound)
         tgt_sizes = convert_tensor_list(tgt_sizes)
         image_grid_thw = convert_tensor_list(image_grid_thw)
+        audio_fields = {}
+        if audio_features is not None or audio_token_ranges is not None:
+            audio_fields = {
+                "audio_features": convert_tensor_list(audio_features),
+                "audio_token_ranges": audio_token_ranges,
+            }
 
         temperature = 1.0 if temperature is None else temperature
         top_k = 1 if top_k is None else top_k
@@ -405,6 +413,7 @@ class InferEngine(_infinilm.InferEngine):
             random_values=random_values,
             sampling_rows=sampling_rows,
             nsa_owner_snapshot=nsa_owner_snapshot,
+            **audio_fields,
         )
 
     def forward(
@@ -433,6 +442,8 @@ class InferEngine(_infinilm.InferEngine):
         random_values=None,
         sampling_rows=None,
         nsa_owner_snapshot=None,
+        audio_features=None,
+        audio_token_ranges=None,
     ):
         try:
             # TODO: Remove `_underlying` and simplify the corresponding code.
@@ -508,6 +519,8 @@ class InferEngine(_infinilm.InferEngine):
                         random_values=random_values,
                         sampling_rows=sampling_rows,
                         nsa_owner_snapshot=nsa_owner_snapshot,
+                        audio_features=audio_features,
+                        audio_token_ranges=audio_token_ranges,
                     )
                 )
                 .output_ids

@@ -98,6 +98,9 @@ public:
         std::optional<std::vector<std::tuple<float, float, int>>> sampling_rows;
 
         std::optional<nsa::Snapshot> nsa_owner_snapshot;
+        /// Per-clip features and flattened [start, end) spans in the input sequence.
+        std::optional<std::vector<infinilm::runtime::Tensor>> audio_features;
+        std::optional<std::vector<size_t>> audio_token_ranges;
 
         infinilm::InfinilmModel::Input to_model_input(
             infinilm::runtime::Device device,
