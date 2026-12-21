@@ -9,7 +9,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-
 SOURCE = (
     Path(__file__).resolve().parents[3] / "python/infinilm/multimodal/multimodal.py"
 )

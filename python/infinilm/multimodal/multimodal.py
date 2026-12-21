@@ -28,6 +28,7 @@ def _load_image(image_url):
 def _load_audio(source):
     """Decode a mono 16 kHz PCM16 WAV data URL or accept a predecoded waveform."""
     import wave
+
     import numpy as np
 
     if isinstance(source, np.ndarray):
