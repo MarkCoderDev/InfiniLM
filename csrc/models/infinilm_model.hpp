@@ -70,6 +70,8 @@ public:
         /// Per-clip features and flattened [start, end) spans in the input sequence.
         std::optional<std::vector<infinilm::runtime::Tensor>> audio_features;
         std::optional<std::vector<size_t>> audio_token_ranges;
+        /// Includes masked padding, never changes the number of cached tokens.
+        size_t static_kv_extent{0};
     };
 
     struct Output {

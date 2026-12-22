@@ -11,6 +11,7 @@ class Gemma4UnifiedProcessor(BasicLLMProcessor):
             model_dir_path, local_files_only=True
         )
         self.tokenizer = self.processor.tokenizer
+        self._static_kv_extent = 0
 
     def apply_chat_template(self, conversation, **kwargs):
         normalized = []
@@ -91,9 +92,19 @@ class Gemma4UnifiedProcessor(BasicLLMProcessor):
         from .. import _core
 
         inputs = super().build_model_inputs(scheduler_output, *args, **kwargs)
+        req = scheduler_output.scheduled_requests[0]
+        # Transformers 5.20.2 static generation reserves prompt + limit - 1
+        # slots, retaining the largest width used on this model. Even masked
+        # positions affect BF16 reduction order. Keep logical KV lengths intact.
+        limit = req.get_max_tokens()
+        if limit is not None and limit > 0:
+            self._static_kv_extent = min(
+                scheduler_output.cache_row_length,
+                max(self._static_kv_extent, len(req.prompt_token_ids) + limit - 1),
+            )
+            inputs["static_kv_extent"] = self._static_kv_extent
         if not scheduler_output.is_prefill:
             return inputs
-        req = scheduler_output.scheduled_requests[0]
         processed = req.processed_inputs
         if not processed or not (
             "pixel_values" in processed or "input_features" in processed

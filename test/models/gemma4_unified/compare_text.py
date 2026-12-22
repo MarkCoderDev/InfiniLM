@@ -113,7 +113,7 @@ def check_loaded_weights(engine, model_dir):
 
 
 def compare(args):
-    from infinilm import LLM
+    from mars_engine import create_engine
 
     cases = [
         json.loads(line)
@@ -123,20 +123,7 @@ def compare(args):
         raise ValueError("Reference is incomplete or stale")
     if any(case["limit"] != args.tokens for case in cases):
         raise ValueError("Token limit must match the reference")
-    engine = LLM(
-        model_path=str(args.model),
-        device="mars",
-        dtype="bfloat16",
-        cache_type="static",
-        max_cache_len=4096,
-        max_batch_size=1,
-        max_tokens=args.tokens,
-        temperature=0,
-        top_k=1,
-        top_p=1.0,
-        enable_graph=False,
-        enable_prefix_caching=False,
-    )
+    engine = create_engine(args.model, args.tokens)
     print("GEMMA_ENGINE_READY", flush=True)
     matched = 0
     first = 0

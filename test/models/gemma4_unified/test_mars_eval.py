@@ -11,7 +11,8 @@ import pytest
 
 HERE = Path(__file__).resolve().parent
 bench = runpy.run_path(str(HERE / "benchmark_mars.py"))
-diff = runpy.run_path(str(HERE / "diagnose_text.py"))["differences"]
+replay = runpy.run_path(str(HERE / "diagnose_text.py"))
+diff = replay["differences"]
 read_cases = runpy.run_path(str(HERE / "media_fixtures.py"))["read_cases"]
 
 
@@ -96,6 +97,15 @@ def test_first_mismatch_is_zero_based_in_replay():
         list(diff([ref], [dict(ref, actual=[10])]))
     with pytest.raises(ValueError, match="Incomplete"):
         list(diff([ref], []))
+
+
+def test_skipping_matches_preserves_static_extent():
+    refs = [
+        dict(ids=[0] * n, limit=m) for n, m in [(30, 32), (22, 32), (28, 1), (31, 40)]
+    ]
+    observed = list(replay["with_static_extents"](refs))
+    assert [r["static_kv_extent"] for r in observed] == [61, 61, 61, 70]
+    assert all("static_kv_extent" not in r for r in refs)
 
 
 def test_fixture_integrity_and_pcm_scale(tmp_path):

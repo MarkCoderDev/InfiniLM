@@ -5,6 +5,14 @@ import json
 from pathlib import Path
 
 
+def with_static_extents(reference):
+    """Retain cache geometry even when replay skips earlier matching cases."""
+    extent = 0
+    for row in reference:
+        extent = max(extent, len(row["ids"]) + row["limit"] - 1)
+        yield dict(row, static_kv_extent=extent)
+
+
 def differences(reference, comparison):
     if len(reference) != len(comparison) or not reference:
         raise ValueError("Incomplete comparison")
@@ -69,6 +77,7 @@ def reference(path, cases):
                 input_ids=ids,
                 attention_mask=torch.ones_like(ids),
                 max_new_tokens=ref["limit"],
+                max_cache_len=ref["static_kv_extent"],
                 do_sample=False,
                 num_beams=1,
                 cache_implementation="static",
@@ -86,22 +95,10 @@ def engine(path, cases):
     import ctypes
 
     import torch
-    from infinilm import LLM, _core
+    from infinilm import _core
+    from mars_engine import create_engine
 
-    llm = LLM(
-        model_path=str(path),
-        device="mars",
-        dtype="bfloat16",
-        cache_type="static",
-        max_cache_len=4096,
-        max_batch_size=1,
-        max_tokens=32,
-        temperature=0,
-        top_k=1,
-        top_p=1.0,
-        enable_graph=False,
-        enable_prefix_caching=False,
-    )
+    llm = create_engine(path, max(c[0]["limit"] for c in cases))
     native = llm.engine.model_runner.model_engine
     try:
         for case in cases:
@@ -119,6 +116,7 @@ def engine(path, cases):
                     total_kv_lengths=_core.from_list([total], dtype=_core.int32),
                     input_offsets=_core.from_list([0, len(tokens)], dtype=_core.int32),
                     cu_seqlens=_core.from_list([0, total], dtype=_core.int32),
+                    static_kv_extent=ref["static_kv_extent"],
                     sample_all_positions=False,
                     temperature=0.0,
                     top_k=1,
@@ -151,7 +149,7 @@ if __name__ == "__main__":
         list(map(json.loads, path.read_text(encoding="utf-8").splitlines()))
         for path in (args.reference, args.comparison)
     ]
-    cases = list(differences(*inputs))
+    cases = list(differences(list(with_static_extents(inputs[0])), inputs[1]))
     runner = reference if args.side == "reference" else engine
     with open(f"logits-{args.side}.jsonl", "w", encoding="utf-8") as out:
         for row in runner(args.model, cases) if cases else ():

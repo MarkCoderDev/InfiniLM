@@ -450,6 +450,7 @@ InferEngine::Input::to_model_input(
     input.logical_kv_upper_bound = logical_kv_upper_bound;
     input.audio_features = to_device_vec(audio_features);
     input.audio_token_ranges = audio_token_ranges;
+    input.static_kv_extent = static_kv_extent;
 
     auto &attn_metadata = forward_context.attn_metadata;
     attn_metadata = {

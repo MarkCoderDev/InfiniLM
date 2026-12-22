@@ -160,23 +160,10 @@ def load_reference(fixtures):
 
 
 def compare(path, audio=False, fixtures=None):
-    from infinilm import LLM
+    from mars_engine import create_engine
 
     cases = load_reference(fixtures)
-    engine = LLM(
-        model_path=str(path),
-        device="mars",
-        dtype="bfloat16",
-        cache_type="static",
-        max_cache_len=4096,
-        max_batch_size=1,
-        max_tokens=LIMIT,
-        temperature=0,
-        top_k=1,
-        top_p=1.0,
-        enable_graph=False,
-        enable_prefix_caching=False,
-    )
+    engine = create_engine(path, LIMIT)
     passed = total = 0
     try:
         check_static_kv(engine)

@@ -126,7 +126,8 @@ def main(args):
     # Initialize the Mars torch runtime before the ATen-linked extension, as in
     # the correctness tests. Leave the host-only measurement helpers importable.
     import torch
-    from infinilm import LLM, SamplingParams
+    from infinilm import SamplingParams
+    from mars_engine import create_engine
     from media_fixtures import manifest_id
 
     if os.getenv("INFINILM_GEMMA_DEVICE_TRACE") == "1":
@@ -136,20 +137,7 @@ def main(args):
     params = SamplingParams(
         temperature=0, top_k=1, top_p=1.0, max_tokens=args.tokens, ignore_eos=True
     )
-    llm = LLM(
-        model_path=str(args.model),
-        device="mars",
-        dtype="bfloat16",
-        cache_type="static",
-        max_cache_len=4096,
-        max_batch_size=1,
-        max_tokens=args.tokens,
-        temperature=0,
-        top_k=1,
-        top_p=1.0,
-        enable_graph=False,
-        enable_prefix_caching=False,
-    )
+    llm = create_engine(args.model, args.tokens)
     try:
         with args.output.open("w", encoding="utf-8") as out:
             for kind, name, call, digest in workloads(llm.engine, args.fixtures):

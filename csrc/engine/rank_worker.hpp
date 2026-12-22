@@ -101,6 +101,8 @@ public:
         /// Per-clip features and flattened [start, end) spans in the input sequence.
         std::optional<std::vector<infinilm::runtime::Tensor>> audio_features;
         std::optional<std::vector<size_t>> audio_token_ranges;
+        /// Optional masked attention width. Zero uses the populated KV positions.
+        size_t static_kv_extent{0};
 
         infinilm::InfinilmModel::Input to_model_input(
             infinilm::runtime::Device device,

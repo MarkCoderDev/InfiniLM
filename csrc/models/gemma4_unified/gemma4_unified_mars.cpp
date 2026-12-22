@@ -184,20 +184,27 @@ at::Tensor rms_norm(const at::Tensor &x, double eps, const at::Tensor &weight = 
     return normalized.to(x.scalar_type());
 }
 
+// Match Transformers' FP32 initialization of non-trainable RoPE constants.
+// Device pow rounds some frequencies differently. Upload the two tables once
+// at model creation; positions and all per-request math stay on Mars.
+at::Tensor rotary_frequencies(const AttentionGeometry &geometry, Runtime &runtime) {
+    const auto options = TensorOptions().dtype(at::kFloat).device(at::kCPU);
+    const auto dim = static_cast<int64_t>(geometry.head_dim);
+    const auto rotated = static_cast<int64_t>(geometry.rotary_dim);
+    auto powers = at::arange(0, rotated, 2, options) / dim;
+    auto inv = at::pow(geometry.rope_theta, powers).reciprocal();
+    // Proportional RoPE keeps the original head dimension as denominator.
+    if (rotated < dim) {
+        inv = at::cat({inv, at::zeros({(dim - rotated) / 2}, options)});
+    }
+    return inv.to(at::Device(at::kCUDA, runtime.device().index()));
+}
+
 struct Rotary {
     at::Tensor cosine;
     at::Tensor sine;
 
-    Rotary(const at::Tensor &positions, const AttentionGeometry &geometry) {
-        const auto options = positions.options().dtype(at::kFloat);
-        const auto dim = static_cast<int64_t>(geometry.head_dim);
-        const auto rotated = static_cast<int64_t>(geometry.rotary_dim);
-        auto powers = at::arange(0, rotated, 2, options) / dim;
-        auto inv = at::pow(geometry.rope_theta, powers).reciprocal();
-        // Proportional RoPE keeps the original head dimension as denominator.
-        if (rotated < dim) {
-            inv = at::cat({inv, at::zeros({(dim - rotated) / 2}, options)});
-        }
+    Rotary(const at::Tensor &positions, const at::Tensor &inv) {
         auto phase = positions.to(at::kFloat).view({-1, 1, 1}) * inv;
         phase = at::cat({phase, phase}, -1);
         cosine = phase.cos().to(at::kBFloat16);
@@ -215,7 +222,8 @@ struct Rotary {
 // queries into taller matrices changes BF16 scores on the Mars provider.
 at::Tensor attention(const at::Tensor &query, const at::Tensor &key,
                      const at::Tensor &value, const at::Tensor &cache,
-                     int64_t past, int64_t window, const std::vector<size_t> &image_ranges) {
+                     int64_t past, int64_t window, int64_t extent,
+                     const std::vector<size_t> &image_ranges) {
     const auto length = query.size(0);
     const auto total = past + length;
     auto keys = cache[0][0];
@@ -223,15 +231,22 @@ at::Tensor attention(const at::Tensor &query, const at::Tensor &key,
     keys.narrow(1, past, length).copy_(key.transpose(0, 1));
     values.narrow(1, past, length).copy_(value.transpose(0, 1));
     const int64_t begin = window ? std::max<int64_t>(0, past + 1 - window) : 0;
+    // Mirror the reference static cache's matrix geometry. Trimming masked
+    // columns changes BF16 accumulation on Mars. Never read stale KV slots.
+    const auto valid = total - begin;
+    const auto width = std::max(valid, window ? std::min(extent, window) : extent);
     const auto groups = query.size(1) / key.size(1);
     auto expand = [&](const at::Tensor &source) {
-        auto slice = source.narrow(1, begin, total - begin);
-        return slice.unsqueeze(1).expand({-1, groups, -1, -1}).reshape({query.size(1), total - begin, query.size(2)});
+        auto slice = source.narrow(1, begin, valid);
+        if (width > valid) {
+            slice = at::constant_pad_nd(slice, {0, 0, 0, width - valid}, 0);
+        }
+        return slice.unsqueeze(1).expand({-1, groups, -1, -1}).reshape({query.size(1), width, query.size(2)});
     };
     auto scores = at::bmm(query.transpose(0, 1), expand(keys).transpose(1, 2));
-    if (length > 1) {
+    if (length > 1 || width > valid) {
         const auto options = query.options().dtype(at::kLong);
-        auto delta = at::arange(past, total, options).unsqueeze(1) - at::arange(begin, total, options);
+        auto delta = at::arange(past, total, options).unsqueeze(1) - at::arange(begin, begin + width, options);
         auto masked = delta.lt(0);
         if (window) {
             // Only local layers allow bidirectional attention inside one image.
@@ -287,6 +302,15 @@ public:
         for (const auto &[name, shape] : config_.checkpoint_shapes()) {
             bind_weight(name, weights::Weight(runtime, shape, DataType::kBFloat16));
         }
+        c10::InferenceMode inference;
+        c10::cuda::CUDAStreamGuard guard(c10::cuda::getStreamFromExternal(
+            reinterpret_cast<cudaStream_t>(runtime.stream()), runtime.device().index()));
+        for (size_t i = 0; i < config_.sliding_layers.size(); ++i) {
+            auto &inv = config_.uses_sliding_window(i) ? sliding_inv_ : global_inv_;
+            if (!inv.defined()) {
+                inv = rotary_frequencies(config_.attention(i), runtime);
+            }
+        }
     }
 
     void reset_cache(const cache::CacheConfig *options, global_state::ForwardContext &context,
@@ -328,7 +352,8 @@ public:
         const auto capacity = context.kv_cache_vec.front()->size(3);
         if (!metadata.first_past_sequence_length || !metadata.first_total_sequence_length
             || !length || input.position_ids.value()->numel() != length
-            || length > capacity || *metadata.first_past_sequence_length > capacity - length
+            || length > capacity || input.static_kv_extent > capacity
+            || *metadata.first_past_sequence_length > capacity - length
             || *metadata.first_past_sequence_length + length != *metadata.first_total_sequence_length) {
             throw std::invalid_argument("Invalid Gemma sequence lengths or cache capacity");
         }
@@ -399,7 +424,7 @@ public:
             const auto is_sliding = config_.uses_sliding_window(i);
             auto &rotary = is_sliding ? sliding : global;
             if (!rotary) {
-                rotary.emplace(positions, g);
+                rotary.emplace(positions, is_sliding ? sliding_inv_ : global_inv_);
             }
             const auto layer = text + "layers." + std::to_string(i) + ".";
             auto norm = [&](const at::Tensor &x, const std::string &suffix) {
@@ -418,7 +443,8 @@ public:
             key = rotary->apply(norm(key, "self_attn.k_norm"));
             value = rms_norm(value, epsilon_);
             const auto kv = device_view(context.kv_cache_vec.at(i), runtime);
-            auto heads = attention(query, key, value, kv, past, is_sliding ? config_.sliding_window : 0, image_blocks);
+            auto heads = attention(query, key, value, kv, past, is_sliding ? config_.sliding_window : 0,
+                                   input.static_kv_extent, image_blocks);
             hidden = hidden + norm(project(heads, "self_attn.o_proj"), "post_attention_layernorm");
 
             x = norm(hidden, "pre_feedforward_layernorm");
@@ -476,6 +502,7 @@ private:
     }
 
     Gemma4UnifiedConfig config_;
+    at::Tensor sliding_inv_, global_inv_;
     bool vision_blocks_;
     double epsilon_;
     double softcap_;

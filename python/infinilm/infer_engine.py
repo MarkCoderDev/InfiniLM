@@ -346,6 +346,7 @@ class InferEngine(_infinilm.InferEngine):
         nsa_owner_snapshot=None,
         audio_features=None,
         audio_token_ranges=None,
+        static_kv_extent=None,
     ):
         def unwrap_tensor(tensor):
             return (
@@ -377,12 +378,14 @@ class InferEngine(_infinilm.InferEngine):
         image_bound = convert_tensor_list(image_bound)
         tgt_sizes = convert_tensor_list(tgt_sizes)
         image_grid_thw = convert_tensor_list(image_grid_thw)
-        audio_fields = {}
+        optional_fields = {}
         if audio_features is not None or audio_token_ranges is not None:
-            audio_fields = {
+            optional_fields = {
                 "audio_features": convert_tensor_list(audio_features),
                 "audio_token_ranges": audio_token_ranges,
             }
+        if static_kv_extent is not None:
+            optional_fields["static_kv_extent"] = static_kv_extent
 
         temperature = 1.0 if temperature is None else temperature
         top_k = 1 if top_k is None else top_k
@@ -413,7 +416,7 @@ class InferEngine(_infinilm.InferEngine):
             random_values=random_values,
             sampling_rows=sampling_rows,
             nsa_owner_snapshot=nsa_owner_snapshot,
-            **audio_fields,
+            **optional_fields,
         )
 
     def forward(
@@ -444,6 +447,7 @@ class InferEngine(_infinilm.InferEngine):
         nsa_owner_snapshot=None,
         audio_features=None,
         audio_token_ranges=None,
+        static_kv_extent=None,
     ):
         try:
             # TODO: Remove `_underlying` and simplify the corresponding code.
@@ -521,6 +525,7 @@ class InferEngine(_infinilm.InferEngine):
                         nsa_owner_snapshot=nsa_owner_snapshot,
                         audio_features=audio_features,
                         audio_token_ranges=audio_token_ranges,
+                        static_kv_extent=static_kv_extent,
                     )
                 )
                 .output_ids
@@ -551,6 +556,7 @@ class InferEngine(_infinilm.InferEngine):
         top_k=None,
         top_p=None,
         nsa_owner_snapshot=None,
+        static_kv_extent=None,
     ):
         try:
             output = super().forward(
@@ -574,6 +580,7 @@ class InferEngine(_infinilm.InferEngine):
                     top_k=top_k,
                     top_p=top_p,
                     nsa_owner_snapshot=nsa_owner_snapshot,
+                    static_kv_extent=static_kv_extent,
                 )
             )
             return {

@@ -236,6 +236,7 @@ inline void bind_infer_engine(py::module &m) {
                     "top_k",
                     "random_values",
                     "sampling_rows",
+                    "static_kv_extent",
                     "nsa_owner_snapshot",
                 };
 
@@ -258,6 +259,8 @@ inline void bind_infer_engine(py::module &m) {
                             input.random_values = py::cast<std::vector<float>>(item.second);
                         }
 
+                    } else if (key == "static_kv_extent") {
+                        input.static_kv_extent = py::cast<size_t>(item.second);
                     } else if (key == "nsa_owner_snapshot") {
                         if (!item.second.is_none()) {
                             input.nsa_owner_snapshot = py::cast<nsa::Snapshot>(item.second);
