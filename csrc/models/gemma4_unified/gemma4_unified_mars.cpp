@@ -485,7 +485,9 @@ private:
             throw std::invalid_argument("Invalid Gemma image grid or patch dimensions");
         }
         auto x = layer_norm(patches.to(at::kBFloat16), "patch_ln1");
-        x = linear(runtime, x, weight("patch_dense.weight")) + weight("patch_dense.bias");
+        // Match the 3-D biased Linear in the checkpoint's vision embedder.
+        // Adding the bias after a BF16 GEMM introduces a separate rounding step.
+        x = at::linear(x.unsqueeze(0), weight("patch_dense.weight"), weight("patch_dense.bias")).squeeze(0);
         x = layer_norm(x, "patch_ln2");
         auto indices = at::arange(x.size(0), grid.options());
         const auto width = grid[2];
