@@ -12,6 +12,31 @@ export MODEL=/path/to/gemma-4-12B-it
 python "$TESTS/mars_engine.py" "$MODEL" --prompt "What is 17 + 25? Reply with just the number."
 ```
 
+## Check local audio files without a GPU
+
+For `audio_url.url` file paths, install the optional `audio` dependencies.
+Point `GEMMA_EVAL_PACKAGE` at the unpacked reference package for the test.
+Set `INFINILM_AUDIO_ROOT` in the **server** environment before launching it.
+The client and server must see the files at the same absolute paths.
+
+```bash
+python -m pip install 'soundfile>=0.13.1' 'scipy>=1.9'
+export GEMMA_EVAL_PACKAGE=/path/to/gemma4_eval_package
+export INFINILM_AUDIO_ROOT="$GEMMA_EVAL_PACKAGE/assets/audio"
+python -m pytest -q test/models/gemma4_unified/test_audio_input.py
+```
+
+Local audio file access is disabled by default. Use a trusted, read-only
+directory containing only the intended clips. WAV and MP3 inputs must be
+mono or stereo. SoundFile decodes them to float32, stereo channels are
+averaged, and SciPy resamples to 16 kHz when needed. Use a libsndfile build
+with MP3 support. The existing mono 16 kHz PCM16 WAV data URL and 1-D float
+waveform paths work without the optional dependencies.
+
+The external test checks both file hashes, the text-first message layout
+and the decoded waveforms. It skips when `GEMMA_EVAL_PACKAGE` is unset.
+Run the model separately to compare token IDs and generated output on Mars.
+
 ## Run the five integration tests
 
 Run from the repository root with one free Mars GPU. Set `INFINI_ROOT` to the installed SDK prefix, `HPCC_PATH` to the HPCC prefix, and `CXX` to a C++17 compiler if `c++` is unavailable. Initialize the JSON and spdlog headers under `third_party/`. The configuration test compiles the factory probe against the same sources and SDK. The checkpoint test compares its manifest with the official safetensors header. No model download is performed.

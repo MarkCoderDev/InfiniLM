@@ -27,6 +27,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+audio = ["soundfile>=0.13.1", "scipy>=1.9"]
 torch-compat = ["torch"]
 server = ["fastapi", "uvicorn", "jsonschema>=4.18"]
 
